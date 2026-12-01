@@ -4,6 +4,12 @@
       "type": "byte[]"
     },
     {
+      "type": "com.github.weisj.jsvg.SVGDocument"
+    },
+    {
+      "type": "com.github.weisj.jsvg.renderer.RenderContext"
+    },
+    {
       "type": "com.luciad.imageio.webp.WebPImageReaderSpi"
     },
     {
@@ -244,6 +250,15 @@
             "int",
             "int"
           ]
+        }
+      ]
+    },
+    {
+      "type": "com.sun.xml.internal.stream.XMLInputFactoryImpl",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
         }
       ]
     },
@@ -835,6 +850,39 @@
           "parameterTypes": [
             "java.lang.String"
           ]
+        }
+      ]
+    },
+    {
+      "type": "java.lang.StackWalker",
+      "methods": [
+        {
+          "name": "getInstance",
+          "parameterTypes": [
+            "java.lang.StackWalker$Option"
+          ]
+        },
+        {
+          "name": "walk",
+          "parameterTypes": [
+            "java.util.function.Function"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.lang.StackWalker$Option"
+    },
+    {
+      "type": "java.lang.StackWalker$StackFrame",
+      "methods": [
+        {
+          "name": "getClassName",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMethodName",
+          "parameterTypes": []
         }
       ]
     },
@@ -2377,14 +2425,23 @@
     },
     {
       "type": "sun.text.resources.cldr.FormatData"
+    },
+    {
+      "type": "sun.text.resources.cldr.FormatData_en"
     }
   ],
   "resources": [
+    {
+      "glob": "META-INF/services/com.github.weisj.jsvg.logging.LogManager"
+    },
     {
       "glob": "META-INF/services/java.net.spi.InetAddressResolverProvider"
     },
     {
       "glob": "META-INF/services/java.net.spi.URLStreamHandlerProvider"
+    },
+    {
+      "glob": "META-INF/services/java.time.zone.ZoneRulesProvider"
     },
     {
       "glob": "META-INF/services/javax.imageio.spi.ImageInputStreamSpi"
@@ -2400,6 +2457,9 @@
     },
     {
       "glob": "META-INF/services/javax.imageio.spi.ImageWriterSpi"
+    },
+    {
+      "glob": "META-INF/services/javax.xml.stream.XMLInputFactory"
     },
     {
       "glob": "native/linux/64/libwebp-imageio.so"
@@ -2428,7 +2488,14 @@
       "glob": "sun/awt/resources/awt_en_US.properties"
     },
     {
+      "module": "java.logging",
+      "glob": "sun/util/logging/resources/logging_en.properties"
+    },
+    {
       "bundle": "sun.awt.resources.awt"
+    },
+    {
+      "bundle": "sun.util.logging.resources.logging"
     }
   ]
 }

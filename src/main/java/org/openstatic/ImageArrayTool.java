@@ -4,6 +4,7 @@ import java.awt.image.BufferedImage;
 import java.awt.image.AffineTransformOp;
 import java.awt.geom.AffineTransform;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -40,6 +41,13 @@ import org.apache.commons.io.FilenameUtils;
 import net.ifok.image.image4j.codec.ico.ICOEncoder;
 import com.github.gino0631.icns.*;
 
+import com.github.weisj.jsvg.SVGDocument;
+import com.github.weisj.jsvg.parser.LoaderContext;
+import com.github.weisj.jsvg.parser.SVGLoader;
+import com.github.weisj.jsvg.parser.resources.ResourcePolicy;
+import com.github.weisj.jsvg.view.FloatSize;
+import com.github.weisj.jsvg.view.ViewBox;
+
 public class ImageArrayTool
 {
     public static String sourceImageBaseName;
@@ -47,6 +55,9 @@ public class ImageArrayTool
     public static String sourceImageFileName;
     public static byte[] sourceData;
     public static BufferedImage sourceImage;
+    // Set when the current input is an SVG so resizes can re-render it sharply
+    public static SVGDocument sourceSVG;
+    public static Set<GeoColor> sourcePalette;
     public static LinkedHashMap<GeoColor, String> ansiColors;
     
     private static GeoColor[][] convertTo2DArray(BufferedImage image)
@@ -208,23 +219,25 @@ public class ImageArrayTool
     }
     
     
-    public static BufferedImage resizeImage(String amount, BufferedImage in_image)
+    // Parses a "WxH" size or a scale factor into a target {width, height}
+    public static float[] targetSize(String amount, float o_w, float o_h)
     {
-        float scale_to_float = 0;
-        float w = 0;
-        float h = 0;
-        float o_w = (float) in_image.getWidth();
-        float o_h = (float) in_image.getHeight();
         if (amount.contains("x"))
         {
             String[] spl = amount.split("x");
-            w = Float.valueOf(spl[0]).floatValue();
-            h = Float.valueOf(spl[1]).floatValue();
-        } else {
-            scale_to_float = Float.valueOf(amount).floatValue();
-            w = (o_w * scale_to_float);
-            h = (o_h * scale_to_float);
+            return new float[] { Float.valueOf(spl[0]).floatValue(), Float.valueOf(spl[1]).floatValue() };
         }
+        float scale_to_float = Float.valueOf(amount).floatValue();
+        return new float[] { o_w * scale_to_float, o_h * scale_to_float };
+    }
+
+    public static BufferedImage resizeImage(String amount, BufferedImage in_image)
+    {
+        float o_w = (float) in_image.getWidth();
+        float o_h = (float) in_image.getHeight();
+        float[] target = targetSize(amount, o_w, o_h);
+        float w = target[0];
+        float h = target[1];
         int iType = in_image.getType();
         if (in_image.getColorModel().hasAlpha())
         {
@@ -349,14 +362,89 @@ public class ImageArrayTool
         return data.startsWith("<svg") || (data.startsWith("<?xml") && data.contains("<svg"));
     }
     
+    /**
+     * Decodes image bytes using ImageIO, falling back to rendering SVG
+     * documents (detected by content or a .svg name) at their intrinsic size.
+     * Returns null if the data can't be decoded.
+     */
+    public static BufferedImage decodeImage(byte[] bytes, String nameHint) throws IOException
+    {
+        if (bytes == null || bytes.length == 0)
+            return null;
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+        if (image != null)
+            return image;
+        SVGDocument document = loadSVG(bytes, nameHint);
+        return document == null ? null : renderSVG(document, 0, 0);
+    }
+
+    /**
+     * Parses SVG data detected by content or a .svg name. Returns null if the
+     * data isn't SVG.
+     */
+    public static SVGDocument loadSVG(byte[] bytes, String nameHint)
+    {
+        if (bytes == null || bytes.length == 0)
+            return null;
+        String ext = FilenameUtils.getExtension(nameHint == null ? "" : nameHint).toLowerCase(Locale.ROOT);
+        if (!isSVG(bytes) && !ext.equals("svg"))
+            return null;
+        // Block external file/URL references so untrusted SVGs can't read local files
+        LoaderContext context = LoaderContext.builder()
+            .externalResourcePolicy(ResourcePolicy.DENY_EXTERNAL)
+            .build();
+        return new SVGLoader().load(new ByteArrayInputStream(bytes), null, context);
+    }
+
+    /**
+     * Rasterizes an SVG at width x height, stretching it like resizeImage does.
+     * A width or height of 0 or less uses the SVG's intrinsic size.
+     */
+    public static BufferedImage renderSVG(SVGDocument document, int width, int height)
+    {
+        FloatSize size = document.size();
+        float intrinsicWidth = Math.max(1f, size.width);
+        float intrinsicHeight = Math.max(1f, size.height);
+        if (width <= 0 || height <= 0)
+        {
+            width = (int) Math.ceil(intrinsicWidth);
+            height = (int) Math.ceil(intrinsicHeight);
+        }
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        try
+        {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g.scale(width / intrinsicWidth, height / intrinsicHeight);
+            document.render((java.awt.Component) null, g, new ViewBox(intrinsicWidth, intrinsicHeight));
+        } finally {
+            g.dispose();
+        }
+        return image;
+    }
+
+    /**
+     * Resizes the current source image. SVG sources are re-rendered at the
+     * target size (and re-paletted) instead of stretching an existing raster.
+     */
+    public static BufferedImage resizeSource(String amount)
+    {
+        if (ImageArrayTool.sourceSVG == null)
+            return resizeImage(amount, ImageArrayTool.sourceImage);
+        float[] target = targetSize(amount, ImageArrayTool.sourceImage.getWidth(), ImageArrayTool.sourceImage.getHeight());
+        BufferedImage image = renderSVG(ImageArrayTool.sourceSVG, (int) target[0], (int) target[1]);
+        if (ImageArrayTool.sourcePalette != null)
+            image = applyPalette(image, ImageArrayTool.sourcePalette);
+        return image;
+    }
+
     // Load a bufferedimage from a url or path
     public static BufferedImage loadImage(String sourceImagePath)
     {
         try
         {
-            byte[] bytes = loadBytes(sourceImagePath);
-            ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
-            return ImageIO.read(bais);
+            return decodeImage(loadBytes(sourceImagePath), sourceImagePath);
         } catch (Exception e) {
             return null;
         }
@@ -503,10 +591,10 @@ public class ImageArrayTool
         return converted;
     }
 
-    public static InputStream readablePNG(String size, BufferedImage img) throws IOException
+    public static InputStream readablePNG(BufferedImage img) throws IOException
     {
         ByteArrayOutputStream bArrayOutputStream = new ByteArrayOutputStream();
-        ImageIO.write(resizeImage(size, img), "png", bArrayOutputStream);
+        ImageIO.write(img, "png", bArrayOutputStream);
         return new ByteArrayInputStream(bArrayOutputStream.toByteArray());
     }
 
@@ -652,19 +740,19 @@ public class ImageArrayTool
         {
             ArrayList<BufferedImage> icons = new ArrayList<BufferedImage>();
             for (String size : new String[] { "16x16", "32x32", "48x48", "64x64", "128x128" })
-                icons.add(resizeImage(size, ImageArrayTool.sourceImage));
+                icons.add(resizeSource(size));
             int[] bpps = new int[icons.size()];
             Arrays.fill(bpps, 32);
             ICOEncoder.write(icons, bpps, out);
         } else if (type.equals("icns")) {
             try (IcnsBuilder builder = IcnsBuilder.getInstance())
             {
-                builder.add(IcnsType.ICNS_16x16_JPEG_PNG_IMAGE, readablePNG("16x16", ImageArrayTool.sourceImage));
-                builder.add(IcnsType.ICNS_32x32_JPEG_PNG_IMAGE, readablePNG("32x32", ImageArrayTool.sourceImage));
-                builder.add(IcnsType.ICNS_64x64_JPEG_PNG_IMAGE, readablePNG("64x64", ImageArrayTool.sourceImage));
-                builder.add(IcnsType.ICNS_128x128_JPEG_PNG_IMAGE, readablePNG("128x128", ImageArrayTool.sourceImage));
-                builder.add(IcnsType.ICNS_256x256_JPEG_PNG_IMAGE, readablePNG("256x256", ImageArrayTool.sourceImage));
-                builder.add(IcnsType.ICNS_512x512_JPEG_PNG_IMAGE, readablePNG("512x512", ImageArrayTool.sourceImage));
+                builder.add(IcnsType.ICNS_16x16_JPEG_PNG_IMAGE, readablePNG(resizeSource("16x16")));
+                builder.add(IcnsType.ICNS_32x32_JPEG_PNG_IMAGE, readablePNG(resizeSource("32x32")));
+                builder.add(IcnsType.ICNS_64x64_JPEG_PNG_IMAGE, readablePNG(resizeSource("64x64")));
+                builder.add(IcnsType.ICNS_128x128_JPEG_PNG_IMAGE, readablePNG(resizeSource("128x128")));
+                builder.add(IcnsType.ICNS_256x256_JPEG_PNG_IMAGE, readablePNG(resizeSource("256x256")));
+                builder.add(IcnsType.ICNS_512x512_JPEG_PNG_IMAGE, readablePNG(resizeSource("512x512")));
                 try (IcnsIcons icons = builder.build())
                 {
                     icons.writeTo(out);
@@ -758,7 +846,7 @@ public class ImageArrayTool
             options.addOption(new Option("d", "details", false, "Add image details to output"));
             options.addOption(new Option("?", "help", false, "Shows help"));
 
-            Option inputOption = Option.builder("i").desc("Input files or URLs (png,jpg,md,html,bmp,gif,txt,webp)").hasArgs().longOpt("input").valueSeparator(' ').build();
+            Option inputOption = Option.builder("i").desc("Input files or URLs (png,jpg,md,html,bmp,gif,txt,webp,svg)").hasArgs().longOpt("input").valueSeparator(' ').build();
             options.addOption(inputOption);
             
             options.addOption(new Option("p", "input-palette", true, "Input image file for color palette filter"));
@@ -826,10 +914,17 @@ public class ImageArrayTool
                 } else {
                     ImageArrayTool.sourceData = loadBytes(sourceImageParameter);
                 }
+                ImageArrayTool.sourceSVG = null;
+                ImageArrayTool.sourcePalette = null;
                 try
                 {
-                    ByteArrayInputStream bais = new ByteArrayInputStream(ImageArrayTool.sourceData);
-                    ImageArrayTool.sourceImage = ImageIO.read(bais);
+                    ImageArrayTool.sourceImage = ImageIO.read(new ByteArrayInputStream(ImageArrayTool.sourceData));
+                    if (ImageArrayTool.sourceImage == null)
+                    {
+                        ImageArrayTool.sourceSVG = loadSVG(ImageArrayTool.sourceData, sourceImageParameter);
+                        if (ImageArrayTool.sourceSVG != null)
+                            ImageArrayTool.sourceImage = renderSVG(ImageArrayTool.sourceSVG, 0, 0);
+                    }
                     if (ImageArrayTool.sourceImage != null)
                     {
                         // ImageIO decodes some inputs (e.g. 16-bit-per-channel PNGs)
@@ -864,14 +959,16 @@ public class ImageArrayTool
                 {
                     if (cmd.hasOption("p") && ImageArrayTool.sourceImage != null)
                     {
-                        BufferedImage paletteImage = ImageIO.read(new File(cmd.getOptionValue('p',"palette.png")));
+                        String palettePath = cmd.getOptionValue('p',"palette.png");
+                        BufferedImage paletteImage = decodeImage(Files.readAllBytes(new File(palettePath).toPath()), palettePath);
                         Set<GeoColor> newPalette = reducePalette(getPalette(paletteImage), 256);
+                        ImageArrayTool.sourcePalette = newPalette;
                         ImageArrayTool.sourceImage = applyPalette(ImageArrayTool.sourceImage, newPalette);
                     }
                     
                     if (cmd.hasOption("s") && ImageArrayTool.sourceImage != null)
                     {
-                        ImageArrayTool.sourceImage = resizeImage(cmd.getOptionValue('s',"48x48"), ImageArrayTool.sourceImage);
+                        ImageArrayTool.sourceImage = resizeSource(cmd.getOptionValue('s',"48x48"));
                     }
 
                     // All Filters should be bfore this line
@@ -903,7 +1000,7 @@ public class ImageArrayTool
                                     float new_width = w * (new_height / h);
                                     String new_dim = String.valueOf((int) new_width) + "x" + String.valueOf((int) new_height);
                                     debugMessage(" * Terminal Height Exceeded - New size = " + new_dim);
-                                    scaledSourceImage = resizeImage(new_dim, ImageArrayTool.sourceImage);
+                                    scaledSourceImage = resizeSource(new_dim);
                                 }
                             } else {
                                 // We're going to get cut off on width
@@ -913,7 +1010,7 @@ public class ImageArrayTool
                                     float new_height = h * (new_width / w);
                                     String new_dim = String.valueOf((int) new_width) + "x" + String.valueOf((int) new_height);
                                     debugMessage(" * Terminal Width Exceeded - New size = " + new_dim);
-                                    scaledSourceImage = resizeImage(new_dim, ImageArrayTool.sourceImage);
+                                    scaledSourceImage = resizeSource(new_dim);
                                 }
                             }
                             GeoColor[][] sourceImageArrayScaled = convertTo2DArray(scaledSourceImage);

@@ -13,6 +13,7 @@ As time has gone on features now include
   * Replace color palette with nearest colors from another image
   * Output 2 dimensional or 1 dimensional array for C/C++/Java
   * Support for reading/writing WEBP images
+  * Support for reading SVG images (rendered directly at the -s size and at each .ico/.icns size for sharp output)
   * Create .ico files for windows (16x16,32x32,48x48,64x64,128x128 24bpp)
   * Create .icns files for OSX (16x16,32x32,64x64,128x128,256x256,512x512 24bpp)
 
@@ -38,7 +39,7 @@ Project Page - https://openstatic.org/projects/imagetoarray/
                                   stdout (txt,html,md,java,png,bmp,gif,jpg,
                                   webp,ico,icns)
  -i,--input <arg>                 Input files or URLs
-                                  (png,jpg,md,html,bmp,gif,txt,webp)
+                                  (png,jpg,md,html,bmp,gif,txt,webp,svg)
  -o,--output <arg>                Output a file instead of STDOUT
                                   (txt,html,md,java,png,bmp,gif,jpg,webp,
                                   ico,icns)

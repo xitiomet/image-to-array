@@ -3,6 +3,7 @@
 
 import os
 import pathlib
+import re
 import struct
 import subprocess
 import tempfile
@@ -127,6 +128,45 @@ class OutputFormatTests(unittest.TestCase):
             result = run_tool("-i", IMAGE, "-o", first, "-o", second, "-f", "png")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(second.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_svg_input_is_rasterized(self):
+        svg = (
+            b'<?xml version="1.0"?>\n'
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32">'
+            b'<rect width="32" height="32" fill="#ff0000"/>'
+            b'<rect x="32" width="32" height="32" fill="#0000ff"/></svg>'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            # No .svg extension, so detection must come from the content
+            source = pathlib.Path(directory) / "shapes.dat"
+            source.write_bytes(svg)
+            result = subprocess.run(
+                ["java", "-Djava.awt.headless=true", "-jar", str(JAR), "-i", str(source), "-c", "CRGB"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+            self.assertIn(b"CRGB shapes[2048]", result.stdout)
+            self.assertIn(b"CRGB(255, 0, 0)", result.stdout)
+            self.assertIn(b"CRGB(0, 0, 255)", result.stdout)
+
+    def test_svg_resize_renders_at_target_size(self):
+        # A raster stretch from 2x1 would blend a gradient between the halves
+        svg = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1">'
+            b'<rect width="1" height="1" fill="#ff0000"/>'
+            b'<rect x="1" width="1" height="1" fill="#0000ff"/></svg>'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            source = pathlib.Path(directory) / "halves.svg"
+            source.write_bytes(svg)
+            result = subprocess.run(
+                ["java", "-Djava.awt.headless=true", "-jar", str(JAR), "-i", str(source), "-s", "64x32", "-c", "CRGB"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+            self.assertIn(b"CRGB halves[2048]", result.stdout)
+            colors = set(re.findall(rb"CRGB\(\d+, \d+, \d+\)", result.stdout))
+            self.assertEqual(colors, {b"CRGB(255, 0, 0)", b"CRGB(0, 0, 255)"})
 
     def test_invalid_and_incompatible_arguments_fail(self):
         for args in [

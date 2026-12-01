@@ -60,6 +60,12 @@
         <artifactId>icns-core</artifactId>
         <version>1.1</version>
     </dependency>
+    <!-- https://mvnrepository.com/artifact/com.github.weisj/jsvg -->
+    <dependency>
+        <groupId>com.github.weisj</groupId>
+        <artifactId>jsvg</artifactId>
+        <version>2.2.0</version>
+    </dependency>
   </dependencies>
   <reporting>
     <plugins>
