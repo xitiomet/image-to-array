@@ -812,6 +812,7 @@ public class ImageArrayTool
 
     public static void main(String[] args) throws IOException 
     {
+        WindowsConsole.useUtf8();
         System.setProperty("java.awt.headless", "true");
         ImageArrayTool.ansiColors = new LinkedHashMap();
         
